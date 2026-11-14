@@ -1,0 +1,64 @@
+{{- if .Values.serving.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: income-serving
+spec:
+  replicas: {{ .Values.serving.replicas }}
+  selector:
+    matchLabels: {app: income-serving}
+  template:
+    metadata:
+      labels: {app: income-serving}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: api
+          image: {{ printf "%s@%s" (required "Set serving.image.repository" .Values.serving.image.repository) (required "Set serving.image.digest" .Values.serving.image.digest) | quote }}
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.existingSecret }}, key: REDIS_PASSWORD}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: {name: mlpipeline-minio-artifact, key: accesskey}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: mlpipeline-minio-artifact, key: secretkey}
+          ports: [{name: http, containerPort: 3000}]
+          startupProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          livenessProbe:
+            httpGet: {path: /livez, port: http}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: income-serving
+  labels: {app: income-serving}
+spec:
+  selector: {app: income-serving}
+  ports: [{name: http, port: 3000, targetPort: http}]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: income-serving
+spec:
+  selector:
+    matchLabels: {app: income-serving}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+{{- end }}

@@ -1,0 +1,70 @@
+stages: [test, build, package, serving]
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "labs/income"'
+
+test:
+  stage: test
+  image: ghcr.io/astral-sh/uv:0.10.11-python3.12-bookworm-slim
+  script:
+    - uv sync --locked
+    - uv run ruff check src tests
+    - uv run pytest -q
+    - INCOME_PIPELINE_IMAGE="$CI_REGISTRY_IMAGE/lab:$CI_COMMIT_SHA" uv run python -m income_lab.pipeline
+  artifacts:
+    paths: [.local/income/pipeline.yaml]
+
+.buildkit:
+  image:
+    name: moby/buildkit:v0.35.0-rootless
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  before_script:
+    - mkdir -p "$HOME/.docker"
+    - |
+      printf '{"auths":{"%s":{"username":"%s","password":"%s"}}}' \
+        "$CI_REGISTRY" "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" > "$HOME/.docker/config.json"
+
+build-lab:
+  extends: .buildkit
+  stage: build
+  script:
+    - |
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=. --local dockerfile=. --opt platform=linux/amd64 \
+        --output "type=image,name=$CI_REGISTRY_IMAGE/lab:$CI_COMMIT_SHA,push=true"
+
+package-model:
+  stage: package
+  image:
+    name: $CI_REGISTRY_IMAGE/lab:$CI_COMMIT_SHA
+    entrypoint: [""]
+  rules:
+    - if: '$INCOME_MODEL_URI'
+  script:
+    - python -m income_lab.packaging --model-uri "$INCOME_MODEL_URI"
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - .local/income/bento/income.bento
+      - .local/income/bento/manifest.json
+      - .local/income/bento/bento-tag.txt
+
+build-serving:
+  extends: .buildkit
+  stage: serving
+  needs: [package-model]
+  rules:
+    - if: '$INCOME_MODEL_URI'
+  script:
+    - |
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=. --local dockerfile=. --opt filename=Dockerfile.serving \
+        --opt platform=linux/amd64 \
+        --opt "build-arg:INCOME_LAB_IMAGE=$CI_REGISTRY_IMAGE/lab:$CI_COMMIT_SHA" \
+        --metadata-file serving-image.json \
+        --output "type=image,name=$CI_REGISTRY_IMAGE/serving:$CI_COMMIT_SHA,push=true"
+  artifacts:
+    paths: [serving-image.json]

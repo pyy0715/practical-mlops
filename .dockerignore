@@ -1,8 +1,14 @@
 **
 !Dockerfile
+!Dockerfile.serving
 !pyproject.toml
 !uv.lock
 !src/
 !src/**
+!.local/
+!.local/income/
+!.local/income/bento/
+!.local/income/bento/income.bento
+!.local/income/bento/manifest.json
 **/__pycache__/
 **/*.py[cod]

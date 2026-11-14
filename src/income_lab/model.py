@@ -23,7 +23,7 @@ from income_lab.data import (
     split_data,
 )
 from income_lab.features import FEATURE_SERVICE, get_store, historical
-from income_lab.storage import read_frame
+from income_lab.storage import read_frame, write_frame
 
 MODEL_NAME = "income-classifier"
 TRUSTED_TYPES = ["sklearn.tree._tree.Tree"]
@@ -154,16 +154,24 @@ def train(settings: Settings) -> dict:
             {f"test_{key}": value for key, value in test_metrics.items()}
         )
         mlflow.log_dict(report, "selection.json")
+        reference_path = settings.work_dir / "reference.parquet"
+        write_frame(training[FEATURE_COLUMNS], str(reference_path), "")
+        mlflow.log_artifact(str(reference_path), "monitoring")
     return report
 
 
-def predict(settings: Settings, features: pd.DataFrame, model_uri: str) -> pd.DataFrame:
+def validate_model_uri(model_uri: str) -> str:
     if not re.fullmatch(r"models:/income-classifier/[1-9][0-9]*", model_uri):
         raise ValueError("Use an immutable models:/income-classifier/<version> URI")
+    return model_uri.rsplit("/", 1)[1]
+
+
+def predict_frame(
+    model: Pipeline, features: pd.DataFrame, model_uri: str
+) -> pd.DataFrame:
+    validate_model_uri(model_uri)
     if features[FEATURE_COLUMNS].isna().any().any():
         raise ValueError("Inference features contain missing values")
-    mlflow.set_tracking_uri(settings.tracking_uri)
-    model = mlflow.sklearn.load_model(model_uri)
     inputs = features[FEATURE_COLUMNS]
     positive = list(model.classes_).index(1)
     result = features[["user_id", "event_timestamp"]].copy()
@@ -171,6 +179,13 @@ def predict(settings: Settings, features: pd.DataFrame, model_uri: str) -> pd.Da
     result["predicted_income"] = model.predict(inputs)
     result["model_uri"] = model_uri
     return result
+
+
+def predict(settings: Settings, features: pd.DataFrame, model_uri: str) -> pd.DataFrame:
+    validate_model_uri(model_uri)
+    mlflow.set_tracking_uri(settings.tracking_uri)
+    model = mlflow.sklearn.load_model(model_uri)
+    return predict_frame(model, features, model_uri)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,13 @@
+ARG INCOME_LAB_IMAGE=income-lab:dev
+FROM ${INCOME_LAB_IMAGE}
+USER root
+ENV BENTOML_HOME=/opt/bentoml
+COPY .local/income/bento/income.bento /tmp/income.bento
+COPY .local/income/bento/manifest.json /app/bento-manifest.json
+RUN bentoml import /tmp/income.bento \
+    && python -c 'import json; from pathlib import Path; Path("/app/bento-tag.txt").write_text(json.loads(Path("/app/bento-manifest.json").read_text())["bento_tag"])' \
+    && rm /tmp/income.bento \
+    && chown -R income:income /opt/bentoml
+USER income
+EXPOSE 3000
+CMD ["sh", "-ec", "exec bentoml serve \"$(cat /app/bento-tag.txt)\" --host 0.0.0.0 --port 3000"]

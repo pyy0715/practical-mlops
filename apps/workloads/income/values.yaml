@@ -10,3 +10,12 @@ postgres:
 redis:
   image: redis:8.8.4-alpine
   storage: 1Gi
+serving:
+  enabled: false
+  image:
+    repository: ""
+    digest: ""
+  replicas: 1
+evidently:
+  enabled: false
+  storage: 2Gi

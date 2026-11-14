@@ -50,6 +50,48 @@ def run_inference(
 
 
 @dsl.component(base_image=IMAGE, install_kfp_package=False)
+def detect_drift(
+    features: dsl.Input[dsl.Dataset],
+    model_uri: str,
+    drift_share: float,
+    workspace_url: str,
+    report: dsl.Output[dsl.Artifact],
+    metrics: dsl.Output[dsl.Metrics],
+) -> bool:
+    from pathlib import Path
+
+    import pandas as pd
+
+    from income_lab.config import Settings
+    from income_lab.monitoring import create_report, download_reference
+    from income_lab.storage import read_frame
+
+    settings = Settings.from_env()
+    directory = Path(report.path)
+    reference = download_reference(settings, model_uri, directory / "reference")
+    summary = create_report(
+        pd.read_parquet(reference),
+        read_frame(features.path, settings.s3_endpoint),
+        directory,
+        model_uri,
+        drift_share,
+        workspace_url,
+    )
+    report.metadata.update(summary)
+    metrics.log_metric("drift_share", summary["drift_share"])
+    metrics.log_metric("current_rows", summary["current_rows"])
+    return summary["drifted"]
+
+
+@dsl.component(base_image=IMAGE, install_kfp_package=False)
+def enforce_drift_policy(drifted: bool, stop_on_drift: bool):
+    if drifted and stop_on_drift:
+        raise RuntimeError(
+            "Data drift detected; inspect the drift report before inference"
+        )
+
+
+@dsl.component(base_image=IMAGE, install_kfp_package=False)
 def write_data(predictions: dsl.Input[dsl.Dataset], output_uri: str):
     from income_lab.config import Settings
     from income_lab.storage import read_frame, write_frame
@@ -60,14 +102,30 @@ def write_data(predictions: dsl.Input[dsl.Dataset], output_uri: str):
 
 
 @dsl.pipeline(name="income-classifier")
-def income_pipeline(input_uri: str, output_uri: str, model_uri: str):
+def income_pipeline(
+    input_uri: str,
+    output_uri: str,
+    model_uri: str,
+    drift_share: float = 0.5,
+    stop_on_drift: bool = True,
+    workspace_url: str = "",
+):
     data = read_data(input_uri=input_uri)
     features = retrieve_features(entities=data.outputs["output"])
+    drift = detect_drift(
+        features=features.outputs["output"],
+        model_uri=model_uri,
+        drift_share=drift_share,
+        workspace_url=workspace_url,
+    )
+    policy = enforce_drift_policy(
+        drifted=drift.outputs["Output"], stop_on_drift=stop_on_drift
+    )
     predictions = run_inference(
         features=features.outputs["output"], model_uri=model_uri
-    )
+    ).after(policy)
     write = write_data(predictions=predictions.outputs["output"], output_uri=output_uri)
-    for task in (data, features, predictions, write):
+    for task in (data, features, drift, policy, predictions, write):
         task.set_caching_options(False)
         kubernetes.use_secret_as_env(
             task,

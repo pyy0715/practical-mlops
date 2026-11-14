@@ -1,0 +1,54 @@
+{{- if .Values.evidently.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: income-evidently
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.storageClassName }}
+  resources:
+    requests:
+      storage: {{ .Values.evidently.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: income-evidently
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: income-evidently}
+  template:
+    metadata:
+      labels: {app: income-evidently}
+    spec:
+      securityContext: {fsGroup: 10001}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: ui
+          image: {{ printf "%s@%s" (required "Set image.repository" .Values.image.repository) (required "Set image.digest" .Values.image.digest) | quote }}
+          command: [evidently, ui]
+          args: [--host, "0.0.0.0", --port, "8000", --workspace, /data/workspace]
+          ports: [{name: http, containerPort: 8000}]
+          volumeMounts: [{name: workspace, mountPath: /data}]
+          readinessProbe:
+            tcpSocket: {port: http}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: workspace
+          persistentVolumeClaim: {claimName: income-evidently}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: income-evidently
+spec:
+  selector: {app: income-evidently}
+  ports: [{name: http, port: 8000, targetPort: http}]
+{{- end }}
