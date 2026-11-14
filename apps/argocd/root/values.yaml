@@ -2,7 +2,13 @@ project: practical-mlops-lab
 clusterName: practical-mlops-lab
 region: ap-northeast-2
 gitopsRepoUrl: ""
-gitopsRevision: main
+gitopsRevision: labs/object-detection
+addons:
+  monitoring: false
+  gitlabRunner: false
 charts:
   monitoring: "92.11.0"
   gitlabRunner: "0.89.0"
+  traefik: "42.4.0"
+access:
+  kfpHost: kfp.internal

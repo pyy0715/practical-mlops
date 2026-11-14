@@ -9,6 +9,7 @@ spec:
     - {{ required "gitopsRepoUrl is required" .Values.gitopsRepoUrl | quote }}
     - https://prometheus-community.github.io/helm-charts
     - https://charts.gitlab.io
+    - https://traefik.github.io/charts
   destinations:
     - server: https://kubernetes.default.svc
       namespace: monitoring
@@ -16,6 +17,10 @@ spec:
       namespace: kube-system
     - server: https://kubernetes.default.svc
       namespace: ci
+    - server: https://kubernetes.default.svc
+      namespace: kubeflow
+    - server: https://kubernetes.default.svc
+      namespace: ingress
   clusterResourceWhitelist:
     - group: rbac.authorization.k8s.io
       kind: ClusterRole
@@ -29,3 +34,9 @@ spec:
       kind: ValidatingWebhookConfiguration
     - group: ""
       kind: Namespace
+    - group: scheduling.k8s.io
+      kind: PriorityClass
+    - group: storage.k8s.io
+      kind: StorageClass
+    - group: networking.k8s.io
+      kind: IngressClass

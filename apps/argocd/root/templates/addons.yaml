@@ -1,8 +1,10 @@
 {{- $addons := list
-  (dict "name" "monitoring" "repository" "https://prometheus-community.github.io/helm-charts" "chart" "kube-prometheus-stack" "version" .Values.charts.monitoring "namespace" "monitoring" "wave" "0")
-  (dict "name" "gitlab-runner" "repository" "https://charts.gitlab.io" "chart" "gitlab-runner" "version" .Values.charts.gitlabRunner "namespace" "ci" "wave" "1")
+  (dict "name" "monitoring" "enabled" .Values.addons.monitoring "repository" "https://prometheus-community.github.io/helm-charts" "chart" "kube-prometheus-stack" "version" .Values.charts.monitoring "namespace" "monitoring" "wave" "0")
+  (dict "name" "gitlab-runner" "enabled" .Values.addons.gitlabRunner "repository" "https://charts.gitlab.io" "chart" "gitlab-runner" "version" .Values.charts.gitlabRunner "namespace" "ci" "wave" "1")
+  (dict "name" "traefik" "enabled" true "repository" "https://traefik.github.io/charts" "chart" "traefik" "version" .Values.charts.traefik "namespace" "ingress" "wave" "0")
 }}
 {{- range $addon := $addons }}
+{{- if $addon.enabled }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -20,6 +22,9 @@ spec:
       chart: {{ $addon.chart | quote }}
       targetRevision: {{ $addon.version | quote }}
       helm:
+        {{- if eq $addon.name "traefik" }}
+        skipCrds: true
+        {{- end }}
         valueFiles: [{{ printf "$values/apps/addons/%s/values.yaml" $addon.name | quote }}]
         values: |
           commonLabels:
@@ -33,4 +38,5 @@ spec:
   syncPolicy:
     automated: {prune: true, selfHeal: true}
     syncOptions: [CreateNamespace=true, ServerSideApply=true]
+{{- end }}
 {{- end }}
